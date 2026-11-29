@@ -27,7 +27,10 @@ import {
 import type { PlannerLocation, WorkoutPlanDraft, WorkoutPlanMovement } from "./workout-plan";
 import { listPersonalProgrammesClient } from "./supabase-personal-programmes.browser";
 import type { PersonalProgramme, PersonalProgrammeSession } from "./personal-programme";
-import { getActiveProgrammeStrengthVolumeReviewClient } from "./supabase-programme-strength-review.browser";
+import {
+  getActiveProgrammeStrengthVolumeReviewClient,
+  type ActiveProgrammeStrengthVolumeReview,
+} from "./supabase-programme-strength-review.browser";
 import { strengthSetAdjustmentForWorkout } from "./strength-programme-review";
 
 export type ProgrammeTemplateEntry = {
@@ -516,6 +519,62 @@ export async function chooseNextProgrammeSessionClient(
   });
 }
 
+export function buildTemplateProgrammeTargets(
+  workout: ProgrammeTemplateWorkout,
+  template: ProgrammeTemplate,
+  assignment: ProgrammeAssignment,
+  activeVolumeReview: ActiveProgrammeStrengthVolumeReview | null,
+) {
+  const mappingBySlot = new Map(
+    assignment.exercises.map((exercise) => [exercise.slotKey, exercise]),
+  );
+  const movements: WorkoutPlanMovement[] = [];
+  const selectionNotes: string[] = [];
+  const unresolved: ProgrammeTemplateEntry[] = [];
+
+  for (const entry of workout.entries) {
+    if (entry.selectionRole) {
+      const options = assignment.pools
+        .filter((pool) => pool.enabled && pool.role === entry.selectionRole)
+        .map((pool) => pool.exerciseName);
+      selectionNotes.push(
+        `${entry.name}${entry.isOptional ? " (optional)" : ""}: ${
+          options.length ? `choose from ${options.join(", ")}` : "no enabled options"
+        }`,
+      );
+      continue;
+    }
+    const mapping = entry.slotKey ? mappingBySlot.get(entry.slotKey) : null;
+    let exercise: Parameters<typeof buildProgrammeMovementPrescription>[0]["exercise"] | null =
+      mapping?.enabled ? mapping : null;
+    if (!entry.slotKey && template.methodType === JACKED_DUMBBELL_METHOD && !entry.isOptional) {
+      exercise = {
+        exerciseName: entry.name,
+        focusArea: null,
+        trainingMax: null,
+        loadAdjustmentPercent: 0,
+        manualAdjustmentPercent: 0,
+        lastDecision: null,
+      };
+    }
+    const movement = exercise
+      ? buildProgrammeMovementPrescription({
+          entry,
+          exercise,
+          methodType: template.methodType,
+          defaultSetChoice: template.defaultSetChoice,
+          setAdjustment: mapping
+            ? strengthSetAdjustmentForWorkout(activeVolumeReview, mapping.id, workout.sequenceIndex)
+            : 0,
+        })
+      : null;
+    if (movement) movements.push(movement);
+    else if (!entry.isOptional || exercise) unresolved.push(entry);
+  }
+
+  return { movements, selectionNotes, unresolved };
+}
+
 export async function getUpcomingProgrammeScheduleClient(
   startDate: string,
   endDate: string,
@@ -602,51 +661,12 @@ export async function getUpcomingProgrammeScheduleClient(
         if (!mapping?.enabled) return entry.isOptional ? [] : [entry.name];
         return [mapping.exerciseName];
       });
-      const movements = workout.entries.flatMap((entry) => {
-        if (entry.selectionRole) return [];
-        const mapping = entry.slotKey ? mappingBySlot.get(entry.slotKey) : null;
-        if (!entry.slotKey && template.methodType === JACKED_DUMBBELL_METHOD) {
-          if (entry.isOptional) return [];
-          const movement = buildProgrammeMovementPrescription({
-            entry,
-            exercise: {
-              exerciseName: entry.name,
-              focusArea: null,
-              trainingMax: null,
-              loadAdjustmentPercent: 0,
-              manualAdjustmentPercent: 0,
-              lastDecision: null,
-            },
-            methodType: template.methodType,
-            defaultSetChoice: template.defaultSetChoice,
-          });
-          return movement ? [movement] : [];
-        }
-        if (!mapping?.enabled) return [];
-        const movement = buildProgrammeMovementPrescription({
-          entry,
-          exercise: mapping,
-          methodType: template.methodType,
-          defaultSetChoice: template.defaultSetChoice,
-          setAdjustment: strengthSetAdjustmentForWorkout(
-            activeVolumeReview,
-            mapping.id,
-            workout.sequenceIndex,
-          ),
-        });
-        return movement ? [movement] : [];
-      });
-      const selectionNotes = workout.entries.flatMap((entry) => {
-        if (!entry.selectionRole) return [];
-        const options = assignment.pools
-          .filter((pool) => pool.enabled && pool.role === entry.selectionRole)
-          .map((pool) => pool.exerciseName);
-        return [
-          `${entry.name}${entry.isOptional ? " (optional)" : ""}: ${
-            options.length ? `choose from ${options.join(", ")}` : "no enabled options"
-          }`,
-        ];
-      });
+      const { movements, selectionNotes } = buildTemplateProgrammeTargets(
+        workout,
+        template,
+        assignment,
+        activeVolumeReview,
+      );
       sessions.push({
         assignmentId: assignment.id,
         programWorkoutId: workout.id,

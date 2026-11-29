@@ -98,6 +98,65 @@ describe("planning a personal version alongside a current run", () => {
     );
     expect(mocks.activate).not.toHaveBeenCalled();
   });
+  it("shows every week's saved targets and compares the selected exercise across weeks", async () => {
+    const bench = (weights: string[]) => ({
+      exercise: "Bench Press",
+      trackingMode: "weight_reps",
+      setRows: weights.map((weight) => ({ weight, reps: "5" })),
+    });
+    mocks.overview.mockResolvedValue({
+      assignments: [
+        {
+          ...current,
+          currentWorkoutIndex: 1,
+          personalProgramme: {
+            name: "My training block",
+            sessions: [
+              { workoutId: "w1", name: "My A", plan: { movements: [bench(["60", "60", "60"])] } },
+              {
+                workoutId: "w2",
+                name: "My B",
+                plan: { movements: [bench(["70", "65"])] },
+                reviewedPlan: {
+                  movements: [
+                    bench(["67.5", "62.5"]),
+                    {
+                      exercise: "Front Lever",
+                      trackingMode: "hold",
+                      setRows: [{ durationSeconds: "20" }],
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+      ],
+      templates: [
+        { ...source, workouts: [source.workouts[0], { ...source.workouts[1], weekNumber: 2 }] },
+      ],
+      skippedWorkoutIds: ["w1"],
+      lockedWorkoutIds: ["w1"],
+    });
+    renderOverview();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "View programme targets" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Programme targets" }));
+    expect(dialog.getByRole("heading", { name: "Week 1" })).toBeVisible();
+    expect(dialog.getByRole("heading", { name: "Week 2" })).toBeVisible();
+    expect(dialog.getByText("3 sets × 60 kg · 5 reps")).toBeVisible();
+    expect(dialog.getByText("1 set × 67.5 kg · 5 reps / 1 set × 62.5 kg · 5 reps")).toBeVisible();
+    expect(dialog.getByText("1 set × 20 sec")).toBeVisible();
+    expect(dialog.getByText("Skipped")).toBeVisible();
+    expect(dialog.queryByText(/70 kg/)).not.toBeInTheDocument();
+
+    await user.selectOptions(dialog.getByRole("combobox", { name: "Exercise" }), "Bench Press");
+    expect(dialog.getAllByText("Bench Press", { selector: "p" })).toHaveLength(2);
+    expect(dialog.queryByText("1 set × 20 sec")).not.toBeInTheDocument();
+    await user.selectOptions(dialog.getByRole("combobox", { name: "Week" }), "2");
+    expect(dialog.queryByRole("heading", { name: "Week 1" })).not.toBeInTheDocument();
+    expect(dialog.getByRole("heading", { name: "Week 2" })).toBeVisible();
+  });
   it("leads an active run with its next action and keeps unsaved editing through disclosure changes", async () => {
     const activePersonal = {
       ...draft,

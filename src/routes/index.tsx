@@ -1,4 +1,6 @@
 import { ProgrammeRescheduleDialog } from "@/components/programme-reschedule-dialog";
+import { ProgrammeSkipDialog } from "@/components/programme-skip-dialog";
+import { ProgrammeTargetsDialog } from "@/components/programme-targets-dialog";
 import { RestDayControl } from "@/components/rest-day-control";
 import { useRestDays } from "@/hooks/use-rest-days";
 import { programmeSessionScheduledDate } from "@/lib/programme-reschedule";
@@ -319,6 +321,14 @@ export function TodayPage() {
   }, [recommendations.gym, recommendations.home]);
 
   const hasProgrammeSession = Boolean(programmeOffers.data?.length || linkedProgrammePlans.length);
+  const programmeSkip =
+    activeProgramme && activeTemplate ? (
+      <ProgrammeSkipDialog
+        assignment={activeProgramme}
+        template={activeTemplate}
+        disabled={Boolean(draft || startingProgrammeId || startingPlanId)}
+      />
+    ) : null;
 
   const discardDraft = () => {
     window.localStorage.removeItem(workoutSessionDraftKey());
@@ -509,26 +519,25 @@ export function TodayPage() {
         </Card>
       ) : null}
 
-      {hasProgrammeSession || programmeOffers.error ? (
+      {hasProgrammeSession || programmeOffers.error || (activeProgramme && activeTemplate) ? (
         <TodayChoice secondary={Boolean(draft || completed)} label="Your next programme session">
+          <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
+            <h2 className="text-base font-semibold">Your programme</h2>
+            {activeProgramme && activeTemplate && programmeOverview.data ? (
+              <ProgrammeTargetsDialog
+                assignment={activeProgramme}
+                template={activeTemplate}
+                skippedWorkoutIds={programmeOverview.data.skippedWorkoutIds}
+              />
+            ) : null}
+          </div>
           {programmeOffers.error ? (
-            <section className="space-y-3">
-              <div>
-                <h2 className="text-base font-semibold">Your programme</h2>
-                <p className="text-sm text-muted-foreground">
-                  Your next programme session could not be loaded.
-                </p>
-              </div>
+            <div className="space-y-3">
               <ErrorCard label="The active programme session could not be loaded." />
-            </section>
+              {programmeSkip}
+            </div>
           ) : programmeOffers.data?.length ? (
             <section className="space-y-3">
-              <div>
-                <h2 className="text-base font-semibold">Your programme</h2>
-                <p className="text-sm text-muted-foreground">
-                  Follow your saved programme. Suggested dates are guidance, so train when ready.
-                </p>
-              </div>
               <div className="grid min-w-0 grid-cols-1 gap-3">
                 {programmeOffers.data.map((offer, offerIndex) => {
                   const startIssues = offer.personalSession
@@ -767,9 +776,7 @@ export function TodayPage() {
                                   Review session targets
                                 </Link>
                               </Button>
-                              <Button asChild variant="ghost" className="w-full">
-                                <Link to="/plan">Skip ahead</Link>
-                              </Button>
+                              {activeProgramme?.id === offer.assignmentId ? programmeSkip : null}
                             </div>
                           ) : (
                             <div className="mt-3 space-y-2">
@@ -807,9 +814,7 @@ export function TodayPage() {
                                 >
                                   Ease back in
                                 </Button>
-                                <Button asChild variant="ghost">
-                                  <Link to="/plan">Skip ahead</Link>
-                                </Button>
+                                {activeProgramme?.id === offer.assignmentId ? programmeSkip : null}
                               </div>
                               <p className="text-sm text-muted-foreground">
                                 Ease back in suggests one fewer set where possible and lighter
@@ -853,12 +858,6 @@ export function TodayPage() {
 
           {linkedProgrammePlans.length && !programmeOffers.data?.length ? (
             <section className="space-y-3">
-              <div>
-                <h2 className="text-base font-semibold">Your programme</h2>
-                <p className="text-sm text-muted-foreground">
-                  Your next session stays available. Suggested dates are guidance.
-                </p>
-              </div>
               {linkedProgrammePlans.map((plan, planIndex) => {
                 const isCurrentRun = activeProgramme?.id === plan.programAssignmentId;
                 const nextWorkout =
@@ -927,9 +926,9 @@ export function TodayPage() {
                         >
                           Ease back in
                         </Button>
-                        <Button asChild variant="ghost">
-                          <Link to="/plan">Skip ahead</Link>
-                        </Button>
+                        {isCurrentRun && plan.programWorkoutId === nextWorkout?.id
+                          ? programmeSkip
+                          : null}
                       </div>
                       <p className="mt-2 text-sm text-muted-foreground">
                         {draft
@@ -942,6 +941,12 @@ export function TodayPage() {
               })}
             </section>
           ) : null}
+          {!hasProgrammeSession &&
+          !programmeOffers.error &&
+          !programmeOffers.isPending &&
+          !plans.isPending
+            ? programmeSkip
+            : null}
         </TodayChoice>
       ) : null}
 

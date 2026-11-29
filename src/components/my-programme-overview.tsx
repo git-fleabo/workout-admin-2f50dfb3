@@ -25,22 +25,9 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { ProgrammeSkipDialog } from "@/components/programme-skip-dialog";
+import { ProgrammeTargetsDialog } from "@/components/programme-targets-dialog";
 import { PersonalProgrammeEditor } from "@/components/personal-programme-editor";
 import { BaseStrengthLevelEditor } from "@/components/base-strength-level-editor";
 import { ProgrammeSupportPlanner } from "@/components/programme-support-planner";
@@ -48,7 +35,6 @@ import { formatUKDate } from "@/lib/date";
 import { buildProgrammeWeekOverview } from "@/lib/programme-overview";
 import {
   changeProgrammeRunClient,
-  chooseNextProgrammeSessionClient,
   getMyProgrammeOverviewClient,
   setProgrammeAssignmentStatusClient,
 } from "@/lib/supabase-programmes.browser";
@@ -59,8 +45,6 @@ export function MyProgrammeOverview({
 }: { initialAssignmentId?: string; initialWorkoutId?: string } = {}) {
   const queryClient = useQueryClient();
   const [selectedAssignmentId, setSelectedAssignmentId] = useState(initialAssignmentId);
-  const [skipOpen, setSkipOpen] = useState(false);
-  const [targetWorkoutId, setTargetWorkoutId] = useState("");
   const overview = useQuery({
     queryKey: ["my-programme-overview", selectedAssignmentId],
     queryFn: () => getMyProgrammeOverviewClient(selectedAssignmentId),
@@ -86,27 +70,6 @@ export function MyProgrammeOverview({
     },
     onError: (error: Error) => toast.error(error.message),
   });
-  const skipAhead = useMutation({
-    mutationFn: ({ assignmentId, workoutId }: { assignmentId: string; workoutId: string }) =>
-      chooseNextProgrammeSessionClient(assignmentId, workoutId),
-    onSuccess: async (count) => {
-      setSkipOpen(false);
-      setTargetWorkoutId("");
-      await Promise.all(
-        [
-          "my-programme-overview",
-          "programme-assignments",
-          "programme-schedule",
-          "programme-workout-offers",
-          "next-suggested-workouts",
-          "weekly-review",
-        ].map((key) => queryClient.invalidateQueries({ queryKey: [key] })),
-      );
-      toast.success(`${count} programme session${count === 1 ? "" : "s"} skipped`);
-    },
-    onError: (error: Error) => toast.error(error.message),
-  });
-
   const activate = useMutation({
     mutationFn: (id: string) => setProgrammeAssignmentStatusClient(id, "active"),
     onSuccess: async () => {
@@ -176,15 +139,6 @@ export function MyProgrammeOverview({
     ).length ?? 0;
   const completed = currentIndex - skipped;
   const next = template?.workouts[currentIndex];
-  const laterWorkouts =
-    template?.workouts.filter((workout) => workout.sequenceIndex > currentIndex) ?? [];
-  const target = laterWorkouts.find((workout) => workout.id === targetWorkoutId);
-  const sessionsToSkip = target
-    ? (template?.workouts.filter(
-        (workout) =>
-          workout.sequenceIndex >= currentIndex && workout.sequenceIndex < target.sequenceIndex,
-      ) ?? [])
-    : [];
   const weeks = template
     ? buildProgrammeWeekOverview(
         template.workouts,
@@ -294,6 +248,12 @@ export function MyProgrammeOverview({
                   <Link to="/">Go to next workout</Link>
                 </Button>
               )}
+              <ProgrammeSkipDialog assignment={active} template={template} />
+              <ProgrammeTargetsDialog
+                assignment={active}
+                template={template}
+                skippedWorkoutIds={overview.data.skippedWorkoutIds}
+              />
             </div>
 
             {otherActive && active.status === "paused" ? (
@@ -445,18 +405,6 @@ export function MyProgrammeOverview({
                     Pause programme
                   </Button>
                 ) : null}
-                {active.status === "active" && laterWorkouts.length ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {
-                      setTargetWorkoutId(laterWorkouts[0].id);
-                      setSkipOpen(true);
-                    }}
-                  >
-                    <SkipForward className="mr-1.5 h-4 w-4" /> Skip ahead
-                  </Button>
-                ) : null}
                 <AlertDialog>
                   <AlertDialogTrigger asChild>
                     <Button
@@ -514,60 +462,6 @@ export function MyProgrammeOverview({
           </CardContent>
         </Card>
       )}
-
-      <Dialog open={skipOpen} onOpenChange={(open) => !skipAhead.isPending && setSkipOpen(open)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Choose your next programme session</DialogTitle>
-            <DialogDescription>
-              Choose the session you want to do next. Earlier unfinished sessions will be recorded
-              as skipped; completed workouts stay in your history.
-            </DialogDescription>
-          </DialogHeader>
-          <Select value={targetWorkoutId} onValueChange={setTargetWorkoutId}>
-            <SelectTrigger aria-label="Next programme session">
-              <SelectValue placeholder="Choose a session" />
-            </SelectTrigger>
-            <SelectContent className="max-h-72">
-              {laterWorkouts.map((workout) => (
-                <SelectItem key={workout.id} value={workout.id}>
-                  {programmeSessionLabel(workout.name, workout.weekNumber)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {target ? (
-            <div className="rounded-lg border border-border bg-muted/30 p-3 text-sm">
-              <p className="font-medium">
-                {sessionsToSkip.length} session{sessionsToSkip.length === 1 ? "" : "s"} will be
-                skipped
-              </p>
-              <p className="mt-1 text-muted-foreground">
-                {sessionsToSkip.map((workout) => workout.name).join(" · ")}
-              </p>
-            </div>
-          ) : null}
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setSkipOpen(false)}
-              disabled={skipAhead.isPending}
-            >
-              Keep current session
-            </Button>
-            <Button
-              disabled={!active || !target || skipAhead.isPending}
-              onClick={() => {
-                if (active && target) {
-                  skipAhead.mutate({ assignmentId: active.id, workoutId: target.id });
-                }
-              }}
-            >
-              Skip and continue
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
       {previous.length ? (
         <details className="rounded-lg border border-border px-4 py-3">

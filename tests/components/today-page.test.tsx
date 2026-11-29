@@ -9,6 +9,7 @@ import { strengthChoices, strengthTemplate } from "../helpers/base-strength-fixt
 
 const mocks = vi.hoisted(() => ({
   library: vi.fn(),
+  skip: vi.fn(),
   plans: [] as unknown[],
   programmeOffers: [] as unknown[],
   programmeOverview: {
@@ -51,6 +52,7 @@ vi.mock("@/lib/supabase-plans.browser", () => ({
 vi.mock("@/lib/supabase-programmes.browser", () => ({
   getCurrentProgrammeWorkoutOffersClient: vi.fn(async () => mocks.programmeOffers),
   getMyProgrammeOverviewClient: vi.fn(async () => mocks.programmeOverview),
+  chooseNextProgrammeSessionClient: mocks.skip,
   startProgrammeWorkoutClient: vi.fn(),
 }));
 
@@ -293,7 +295,42 @@ describe("TodayPage branching", () => {
   });
 
   it("puts the next programme session before daily practice with return choices", async () => {
-    mocks.programmeOffers = [programmeOffer];
+    const workouts = [
+      { id: "workout-1", name: "Session A", sequenceIndex: 0, weekNumber: 1 },
+      { id: "workout-2", name: "Session B", sequenceIndex: 1, weekNumber: 1 },
+      { id: "workout-3", name: "Session C", sequenceIndex: 2, weekNumber: 1 },
+    ];
+    const assignment = {
+      id: "assignment-1",
+      programId: "programme-1",
+      status: "active",
+      currentWorkoutIndex: 1,
+    };
+    mocks.programmeOverview.assignments = [assignment];
+    mocks.programmeOverview.templates = [{ id: "programme-1", workouts, sessionsPerWeek: 3 }];
+    mocks.programmeOffers = [
+      {
+        ...programmeOffer,
+        workoutName: "Session B",
+        workoutNumber: 2,
+        sessionNumber: 2,
+        programWorkoutId: "workout-2",
+      },
+    ];
+    mocks.skip.mockImplementationOnce(async () => {
+      mocks.programmeOverview.assignments = [{ ...assignment, currentWorkoutIndex: 2 }];
+      mocks.programmeOverview.skippedWorkoutIds = ["workout-2"];
+      mocks.programmeOffers = [
+        {
+          ...programmeOffer,
+          workoutName: "Session C",
+          workoutNumber: 3,
+          sessionNumber: 3,
+          programWorkoutId: "workout-3",
+        },
+      ];
+      return 1;
+    });
 
     renderToday();
 
@@ -311,7 +348,23 @@ describe("TodayPage branching", () => {
     expect(screen.getByText("Base Strength")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Continue with this session" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Ease back in" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Skip ahead" })).toBeInTheDocument();
+    const skipAhead = await screen.findByRole("button", { name: "Skip ahead" });
+    const user = userEvent.setup();
+    await user.click(skipAhead);
+    expect(screen.getByRole("combobox", { name: "Next programme session" })).toHaveValue(
+      "workout-3",
+    );
+    expect(screen.getByText("1 session to skip")).toBeVisible();
+    expect(screen.getByText("Week 1 · Session B", { selector: "li" })).toBeVisible();
+    expect(mocks.skip).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Keep current session" }));
+    expect(mocks.skip).not.toHaveBeenCalled();
+    await user.click(skipAhead);
+    await user.click(screen.getByRole("button", { name: "Skip and continue" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(mocks.skip).toHaveBeenCalledExactlyOnceWith("assignment-1", "workout-3");
+    expect(await screen.findByText(/1 completed · 1 skipped/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Skip ahead" })).not.toBeInTheDocument();
   });
 
   it("keeps programme actions safe while location data is pending rather than reporting missing equipment", async () => {
@@ -446,7 +499,7 @@ describe("TodayPage branching", () => {
     expect(screen.getByText(/0 completed · 1 skipped · Session 2 of 2/)).toBeInTheDocument();
     expect(screen.getByText("Picking up after a break?")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Continue with this session" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Skip ahead" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Skip ahead" })).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Ease back in" }));
     await waitFor(() => expect(window.localStorage.getItem("workout-plan-draft")).not.toBeNull());
