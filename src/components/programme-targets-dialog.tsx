@@ -12,6 +12,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { countLabel } from "@/lib/display-labels";
+import { usesDupBackOff } from "@/lib/base-strength-backoff";
 import { JACKED_DUMBBELL_METHOD } from "@/lib/programme-methods";
 import { buildProgrammeWeekOverview } from "@/lib/programme-overview";
 import { getActiveProgrammeStrengthVolumeReviewClient } from "@/lib/supabase-programme-strength-review.browser";
@@ -82,6 +83,7 @@ function ProgrammeTargetWeeks({ assignment, template, skippedWorkoutIds }: Progr
         const targets = personal
           ? {
               movements: (personal.reviewedPlan ?? personal.plan).movements,
+              intensityLabels: [],
               selectionNotes: [],
               unresolved: [],
             }
@@ -132,11 +134,20 @@ function ProgrammeTargetWeeks({ assignment, template, skippedWorkoutIds }: Progr
       ...week,
       sessions: exercise
         ? week.sessions.flatMap((session) => {
-            const movements = session.movements.filter(
-              (movement) => movement.exercise === exercise,
+            const matchingIndexes = session.movements.flatMap((movement, index) =>
+              movement.exercise === exercise ? [index] : [],
             );
+            const movements = matchingIndexes.map((index) => session.movements[index]);
             return movements.length
-              ? [{ ...session, movements, selectionNotes: [], unresolved: [] }]
+              ? [
+                  {
+                    ...session,
+                    movements,
+                    intensityLabels: matchingIndexes.map((index) => session.intensityLabels[index]),
+                    selectionNotes: [],
+                    unresolved: [],
+                  },
+                ]
               : [];
           })
         : week.sessions,
@@ -221,7 +232,7 @@ function ProgrammeTargetWeeks({ assignment, template, skippedWorkoutIds }: Progr
                         <p className="text-xs leading-relaxed text-muted-foreground tabular-nums">
                           {jacked
                             ? "Load and work sets chosen during session"
-                            : formatSets(movement)}
+                            : formatSets(movement, session.intensityLabels[index])}
                           {movement.restTime ? ` · Rest ${movement.restTime}` : ""}
                         </p>
                         {jacked && movement.reason ? (
@@ -257,14 +268,26 @@ function ProgrammeTargetWeeks({ assignment, template, skippedWorkoutIds }: Progr
   );
 }
 
-function formatSets(movement: WorkoutPlanMovement) {
+function formatSets(movement: WorkoutPlanMovement, templateIntensity?: string | null) {
   const groups: { count: number; target: string }[] = [];
-  for (const set of movement.setRows) {
+  for (const [index, set] of movement.setRows.entries()) {
+    const rule = movement.progression?.type === "source" ? movement.baseStrength : undefined;
+    const intensity =
+      usesDupBackOff(movement) && index > 0
+        ? `${rule!.backOffPercent}% of top set`
+        : rule?.percent != null
+          ? `${rule.percent}% of ${rule.referenceMax != null ? `${rule.referenceMax} kg ` : ""}estimated 1RM`
+          : templateIntensity;
     const loadRequired =
       movement.trackingMode === "weight_reps" || movement.trackingMode === "grip_hold";
     const target =
       [
-        set.weight ? `${set.weight} kg` : loadRequired ? "Load to choose" : "",
+        [
+          set.weight ? `${set.weight} kg` : loadRequired ? "Load to choose" : "",
+          intensity ? `(target ${intensity})` : "",
+        ]
+          .filter(Boolean)
+          .join(" "),
         set.reps ? repLabel(set.reps) : "",
         set.durationSeconds ? `${set.durationSeconds} sec` : "",
         set.rpe ? `RPE ${set.rpe}` : "",

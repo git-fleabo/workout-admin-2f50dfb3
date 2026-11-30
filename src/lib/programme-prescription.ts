@@ -32,6 +32,24 @@ export type ProgrammePrescriptionExercise = {
   lastDecision: AdaptiveDecision | null;
 };
 
+export function programmeIntensityPrescription(
+  entry: ProgrammePrescriptionEntry,
+  exercise: ProgrammePrescriptionExercise,
+) {
+  const percent = effectiveIntensityPercent({
+    minimum: entry.intensityMinPercent ?? entry.intensityPercent,
+    maximum: entry.intensityMaxPercent ?? entry.intensityPercent,
+    adjustment: exercise.loadAdjustmentPercent + exercise.manualAdjustmentPercent,
+  });
+  return {
+    percent,
+    label:
+      percent != null && exercise.trainingMax != null
+        ? `${percent}% of ${exercise.trainingMax} kg training max`
+        : null,
+  };
+}
+
 export function buildProgrammeMovementPrescription(input: {
   entry: ProgrammePrescriptionEntry;
   exercise: ProgrammePrescriptionExercise;
@@ -42,11 +60,8 @@ export function buildProgrammeMovementPrescription(input: {
   const method = getProgrammeMethodSetup(input.methodType);
   if (!method) return null;
 
-  const plannedIntensity = effectiveIntensityPercent({
-    minimum: input.entry.intensityMinPercent ?? input.entry.intensityPercent,
-    maximum: input.entry.intensityMaxPercent ?? input.entry.intensityPercent,
-    adjustment: input.exercise.loadAdjustmentPercent + input.exercise.manualAdjustmentPercent,
-  });
+  const intensity = programmeIntensityPrescription(input.entry, input.exercise);
+  const plannedIntensity = intensity.percent;
   const baseSetRows = method.buildSetRows({
     minimumSets: input.entry.minSets,
     maximumSets: input.entry.maxSets,
@@ -76,9 +91,7 @@ export function buildProgrammeMovementPrescription(input: {
     },
     sourceDate: "",
     reason: [
-      plannedIntensity != null && input.exercise.trainingMax != null
-        ? `${plannedIntensity}% of ${input.exercise.trainingMax} kg training max.`
-        : null,
+      intensity.label ? `${intensity.label}.` : null,
       input.entry.intensityMinPercent != null && input.entry.intensityMaxPercent != null
         ? `Planned range ${input.entry.intensityMinPercent}-${input.entry.intensityMaxPercent}%; start at the safe end.`
         : null,

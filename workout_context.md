@@ -1,8 +1,24 @@
 # Workout App Context
 
-Last updated: 2026-10-29
+Last updated: 2026-11-30
 
 This file is the handoff document for the train n track workout app. A new chat or bot should be able to read this file first and understand the current product direction, local repo, Supabase project, Lovable/GitHub workflow, schema, key files, and sensible next steps.
+
+## 2026-11-30 Programme Target Percentages
+
+- Plan / Today → View programme targets includes the intended percentage beside each applicable
+  planned load. Base Strength source-controlled movements use their saved percentage and
+  phase-specific estimated 1RM. DUP peak back-off sets use 90% of the selected top set; the top
+  set retains its RPE prescription.
+- Template-based strength programmes share the intensity calculation used to prescribe loads,
+  including automatic/manual percentage adjustments and intensity caps. Labels show the intended
+  percentage before rounding and its training max. Exercise filtering preserves each label.
+- Personal reviewed plans continue to supply the displayed loads. Fixed/double progression,
+  accessory loads and RPE-only prescriptions without percentage rules retain their existing
+  targets without an inferred percentage. No schema or saved training records changed.
+- Verification: 11 focused component tests, 16 prescription/personal-programme logic tests,
+  TypeScript, focused ESLint, formatting and the production build passed.
+- Release remains user-managed through GitHub push and Lovable sync/publish.
 
 ## 2026-10-29 Movesmethod Mobility Toolkit Import
 

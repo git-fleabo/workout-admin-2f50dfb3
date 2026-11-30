@@ -10,7 +10,10 @@ import {
   supabasePublicUpdate,
 } from "./supabase-public";
 import { getProgrammeMethodSetup, JACKED_DUMBBELL_METHOD } from "./programme-methods";
-import { buildProgrammeMovementPrescription } from "./programme-prescription";
+import {
+  buildProgrammeMovementPrescription,
+  programmeIntensityPrescription,
+} from "./programme-prescription";
 import { getCurrentPerson } from "./supabase-people.browser";
 import { listLibraryClient } from "./supabase-library.browser";
 import { getTrackingModeValue } from "./movement-metrics";
@@ -529,6 +532,7 @@ export function buildTemplateProgrammeTargets(
     assignment.exercises.map((exercise) => [exercise.slotKey, exercise]),
   );
   const movements: WorkoutPlanMovement[] = [];
+  const intensityLabels: (string | null)[] = [];
   const selectionNotes: string[] = [];
   const unresolved: ProgrammeTemplateEntry[] = [];
 
@@ -568,11 +572,13 @@ export function buildTemplateProgrammeTargets(
             : 0,
         })
       : null;
-    if (movement) movements.push(movement);
-    else if (!entry.isOptional || exercise) unresolved.push(entry);
+    if (movement && exercise) {
+      movements.push(movement);
+      intensityLabels.push(programmeIntensityPrescription(entry, exercise).label);
+    } else if (!entry.isOptional || exercise) unresolved.push(entry);
   }
 
-  return { movements, selectionNotes, unresolved };
+  return { movements, intensityLabels, selectionNotes, unresolved };
 }
 
 export async function getUpcomingProgrammeScheduleClient(

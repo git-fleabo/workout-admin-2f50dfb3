@@ -3,6 +3,17 @@
 The canonical, detailed handoff for this repository is [`workout_context.md`](workout_context.md).
 Read that file before database, programme, Library, logging, or deployment work.
 
+## 2026-11-30 Programme Target Percentages
+
+- View programme targets now shows each prescribed percentage alongside its planned load,
+  identifying estimated 1RM, training max, or the DUP top set as the reference.
+- Saved Base Strength source prescriptions retain their intended percentages alongside reviewed
+  loads. Adaptive template percentages use the same automatic/manual adjustments and caps as the
+  prescription builder, before load rounding. Custom fixed loads and RPE-only top sets do not
+  acquire an invented percentage.
+- This is a display change with no schema or saved training-data changes. GitHub push and
+  Lovable publication remain user-managed.
+
 ## 2026-08-17 Supabase Hardening And Schema Cleanup
 
 - The linked train n track project has no remaining `simple_strength_*` tables. They were empty,
